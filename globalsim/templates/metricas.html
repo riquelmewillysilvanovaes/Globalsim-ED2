@@ -194,6 +194,96 @@
 </ol>
 {% endif %}
 
+{# ================= Grafo ================= #}
+<div id="grafo" class="d-flex flex-wrap justify-content-between align-items-center pt-5 pb-3 border-bottom mb-4 mt-4 gap-3">
+    <div>
+        <h2 class="h3 fw-bold mb-0">Métricas do Grafo (rede)</h2>
+        <p class="text-muted mb-0">Grafo ponderado não direcionado por lista de adjacência.</p>
+    </div>
+    <a href="{{ url_for('visualizar_rede') }}" class="btn btn-outline-primary btn-sm">
+        <i class="bi bi-diagram-3 me-1"></i>Ver Rede
+    </a>
+</div>
+
+<div class="row g-3">
+    {% for rotulo, valor in [
+        ('Vértices', grafo.vertices),
+        ('Arestas (total)', grafo.arestas_total),
+        ('Arestas ativas', grafo.arestas_ativas),
+        ('Arestas inativas', grafo.arestas_inativas),
+        ('Grau médio', grafo.grau_medio),
+        ('Total de falhas', grafo.total_falhas),
+        ('Total de restaurações', grafo.total_restauracoes),
+        ('Recálculos', grafo.total_recalculos),
+        ('Rotas desviadas (acum.)', grafo.total_rotas_desviadas),
+        ('Rotas inalcançáveis (acum.)', grafo.total_rotas_inalcancaveis),
+    ] %}
+    <div class="col-md-3 col-sm-6">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-body">
+                <div class="text-muted small fw-semibold mb-1">{{ rotulo }}</div>
+                <div class="fs-4 fw-bold">{{ valor }}</div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+{% if grafo.ultima_bfs and grafo.ultima_bfs.visitados is defined %}
+<h4 class="h5 fw-bold mb-3 mt-5">Última BFS</h4>
+<div class="row g-3">
+    <div class="col-md-4"><div class="card border-0 shadow-sm"><div class="card-body">
+        <div class="text-muted small fw-semibold mb-1">Origem</div>
+        <div class="fs-5 fw-bold">{{ grafo.ultima_bfs.origem }}</div>
+    </div></div></div>
+    <div class="col-md-4"><div class="card border-0 shadow-sm"><div class="card-body">
+        <div class="text-muted small fw-semibold mb-1">Vértices visitados</div>
+        <div class="fs-5 fw-bold">{{ grafo.ultima_bfs.visitados }}</div>
+    </div></div></div>
+</div>
+{% endif %}
+
+{% if grafo.ultima_dfs and grafo.ultima_dfs.visitados is defined %}
+<h4 class="h5 fw-bold mb-3 mt-4">Última DFS</h4>
+<div class="row g-3">
+    <div class="col-md-4"><div class="card border-0 shadow-sm"><div class="card-body">
+        <div class="text-muted small fw-semibold mb-1">Origem</div>
+        <div class="fs-5 fw-bold">{{ grafo.ultima_dfs.origem }}</div>
+    </div></div></div>
+    <div class="col-md-4"><div class="card border-0 shadow-sm"><div class="card-body">
+        <div class="text-muted small fw-semibold mb-1">Vértices visitados</div>
+        <div class="fs-5 fw-bold">{{ grafo.ultima_dfs.visitados }}</div>
+    </div></div></div>
+</div>
+{% endif %}
+
+{% if grafo.ultima_dijkstra and grafo.ultima_dijkstra.vertices_relaxados is defined %}
+<h4 class="h5 fw-bold mb-3 mt-4">Último Dijkstra</h4>
+<div class="row g-3">
+    {% for rotulo, valor in [
+        ('Origem → Destino', grafo.ultima_dijkstra.origem ~ ' → ' ~ grafo.ultima_dijkstra.destino),
+        ('Vértices relaxados', grafo.ultima_dijkstra.vertices_relaxados),
+        ('Arestas relaxadas', grafo.ultima_dijkstra.arestas_relaxadas),
+        ('Tamanho máx. do heap', grafo.ultima_dijkstra.tamanho_max_heap),
+        ('Tempo (ms)', grafo.ultima_dijkstra.tempo_ms),
+    ] %}
+    <div class="col-md-3 col-sm-6"><div class="card border-0 shadow-sm"><div class="card-body">
+        <div class="text-muted small fw-semibold mb-1">{{ rotulo }}</div>
+        <div class="fs-5 fw-bold">{{ valor }}</div>
+    </div></div></div>
+    {% endfor %}
+</div>
+{% endif %}
+
+{% if grafo.pontes %}
+<h4 class="h5 fw-bold mb-3 mt-4">Pontes (conexões críticas)</h4>
+<div class="d-flex flex-wrap gap-2">
+    {% for a, b in grafo.pontes %}
+      <span class="badge bg-warning text-dark px-3 py-2">{{ a }} – {{ b }}</span>
+    {% endfor %}
+</div>
+{% endif %}
+
 <script>
     document.addEventListener("DOMContentLoaded", function () {
         document.querySelectorAll('.progress-bar[aria-valuenow]').forEach(function (bar) {

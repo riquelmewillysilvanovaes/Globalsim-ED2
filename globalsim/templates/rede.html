@@ -24,9 +24,13 @@
           <span><svg width="20" height="4"><line x1="0" y1="2" x2="20" y2="2" stroke="#dc3545" stroke-width="2" stroke-dasharray="4,3"/></svg> Inativa</span>
           <span><svg width="20" height="4"><line x1="0" y1="2" x2="20" y2="2" stroke="#0d6efd" stroke-width="4"/></svg> Rota Dijkstra</span>
           <span><svg width="14" height="14"><circle cx="7" cy="7" r="6" fill="none" stroke="#fd7e14" stroke-width="2"/></svg> Ponte</span>
+          <span class="text-muted">Mapa esquemático (fora de escala)</span>
         </div>
 
         <svg viewBox="0 0 950 520" class="w-100" style="max-height: 460px; background: #fafafa; border-radius: 12px;">
+          {# Mapa de fundo: só decoração, desenhado nas mesmas coordenadas de rede.json #}
+          <image class="mapa-fundo" href="{{ url_for('static', filename='img/mapa_mundi.svg') }}"
+                 x="0" y="0" width="950" height="520" preserveAspectRatio="none" />
           {# Arestas #}
           {% set rota_codigos = [] %}
           {% if resultado_alg and resultado_alg.tipo == "dijkstra" and resultado_alg.dados %}

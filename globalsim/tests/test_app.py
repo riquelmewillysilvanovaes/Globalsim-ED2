@@ -326,6 +326,15 @@ def test_rede_destaca_vertices_de_pontes(cliente_http):
     assert sorted(destacados) == ["AR", "BR", "CA", "FR", "IT", "JP", "US"]
 
 
+def test_rede_mostra_mapa_de_fundo(cliente_http):
+    html = pagina(cliente_http.get("/rede"))
+    assert 'class="mapa-fundo"' in html
+    assert "img/mapa_mundi.svg" in html
+    resposta = cliente_http.get("/static/img/mapa_mundi.svg")
+    assert resposta.status_code == 200
+    assert b"<svg" in resposta.data
+
+
 def test_falha_aleatoria(cliente_http):
     resposta = cliente_http.post("/rede/falha-aleatoria", data={"n": "2"})
     assert resposta.status_code == 302

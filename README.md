@@ -208,7 +208,7 @@ A topologia da rede internacional é modelada como um **grafo ponderado e não d
   * **Pontes (`pontes()`):** algoritmo de Tarjan iterativo (`disc[]`/`low[]`) sobre arestas ativas, identificando conexões críticas cuja queda desconecta parte da rede.
 * **Coerência entre estruturas:** todo vértice do grafo deve existir na **Tabela Hash** (`PaisesService`). Ao cadastrar um país, ele entra no grafo como vértice isolado; ao removê-lo, o vértice e todas as suas arestas são removidos e persistidos em `arquivos/rede.json`.
 * **Consulta final integrada (`/consulta`):** executa os 6 passos completos — Árvore B (cliente), Tabela Hash (destino), Pacotes (cobertura), Grafo (origem padrão `BR` e destino), Dijkstra (melhor rota e latência estimada) e detecção de rota alternativa ou destino temporariamente inalcançável.
-* **Visualização (`/rede`):** diagrama SVG gerado no servidor via Jinja2 com destaque para a rota do Dijkstra, numeração da ordem de visita em BFS/DFS, arestas inativas tracejadas em vermelho e borda laranja para vértices ligados a pontes.
+* **Visualização (`/rede`):** diagrama SVG gerado no servidor via Jinja2, sobre um mapa-múndi esquemático (`static/img/mapa_mundi.svg`, fora de escala, com a Europa ampliada para os países não se sobreporem), com destaque para a rota do Dijkstra, numeração da ordem de visita em BFS/DFS, arestas inativas tracejadas em vermelho e borda laranja para vértices ligados a pontes.
 
 ### Rotas da Etapa 3
 | Método | Rota | Função |

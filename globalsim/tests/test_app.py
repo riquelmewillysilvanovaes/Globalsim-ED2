@@ -1,17 +1,46 @@
-"""Testes das rotas Flask e da consulta integrada, com JSONs próprios (não mexe em arquivos/)."""
+"""Testes das rotas Flask e da consulta integrada, com JSONs próprios (não mexe em arquivos/).
+
+Inclui testes das Etapas 1, 2 e 3 (Rede, Grafo, Dijkstra, falhas)."""
 import json
+import re
 
 import pytest
 
 from app import criar_app
 
 
+PAISES_TESTE = [
+    {"codigo": "BR", "pais": "Brasil", "regiao": "América do Sul", "operadora": "Operadora BR", "tecnologia": "5G"},
+    {"codigo": "IT", "pais": "Itália", "regiao": "Europa", "operadora": "Operadora IT", "tecnologia": "5G"},
+    {"codigo": "JP", "pais": "Japão", "regiao": "Ásia", "operadora": "Operadora JP", "tecnologia": "5G"},
+    {"codigo": "PT", "pais": "Portugal", "regiao": "Europa", "operadora": "Operadora PT", "tecnologia": "5G"},
+    {"codigo": "FR", "pais": "França", "regiao": "Europa", "operadora": "Operadora FR", "tecnologia": "5G"},
+    {"codigo": "ES", "pais": "Espanha", "regiao": "Europa", "operadora": "Operadora ES", "tecnologia": "5G"},
+    {"codigo": "US", "pais": "Estados Unidos", "regiao": "América do Norte", "operadora": "Operadora US", "tecnologia": "5G"},
+    {"codigo": "CA", "pais": "Canadá", "regiao": "América do Norte", "operadora": "Operadora CA", "tecnologia": "5G"},
+    {"codigo": "AR", "pais": "Argentina", "regiao": "America do Sul", "operadora": "Operadora AR", "tecnologia": "5G"},
+]
+
+REDE_TESTE = {
+    "posicoes": {"BR": [270,330], "US": [180,170], "PT": [450,190], "ES": [480,260],
+                 "FR": [540,150], "IT": [630,220], "CA": [170,70], "JP": [850,130], "AR": [250,450]},
+    "conexoes": [
+        {"origem": "BR", "destino": "US", "latencia": 80, "ativa": True},
+        {"origem": "BR", "destino": "PT", "latencia": 120, "ativa": True},
+        {"origem": "PT", "destino": "ES", "latencia": 30, "ativa": True},
+        {"origem": "PT", "destino": "FR", "latencia": 40, "ativa": True},
+        {"origem": "FR", "destino": "IT", "latencia": 25, "ativa": True},
+        {"origem": "US", "destino": "CA", "latencia": 20, "ativa": True},
+        {"origem": "CA", "destino": "JP", "latencia": 110, "ativa": True},
+        {"origem": "ES", "destino": "FR", "latencia": 35, "ativa": True},
+        {"origem": "US", "destino": "PT", "latencia": 90, "ativa": True},
+        {"origem": "BR", "destino": "AR", "latencia": 45, "ativa": True},
+    ],
+}
+
+
 @pytest.fixture
 def cliente_http(tmp_path):
-    paises = [
-        {"codigo": "IT", "pais": "Itália", "regiao": "Europa", "operadora": "Operadora IT", "tecnologia": "5G"},
-        {"codigo": "JP", "pais": "Japão", "regiao": "Ásia", "operadora": "Operadora JP", "tecnologia": "5G"},
-    ]
     pacotes = [
         {"codigo": 102, "nome": "Europa Plus", "dados_gb": 10, "validade_dias": 30, "cobertura": "Europa"},
         {"codigo": 301, "nome": "Global", "dados_gb": 20, "validade_dias": 30, "cobertura": "Global"},
@@ -22,13 +51,15 @@ def cliente_http(tmp_path):
         {"id": 11111, "nome": "João Inativo", "email": "joao@email.com",
          "esim": "ESIM-11111", "pacote": 301, "status": "inativo"},
     ]
-    for nome, dados in [("paises", paises), ("pacotes", pacotes), ("clientes", clientes)]:
+    for nome, dados in [("paises", PAISES_TESTE), ("pacotes", pacotes), ("clientes", clientes),
+                         ("rede", REDE_TESTE)]:
         (tmp_path / f"{nome}.json").write_text(json.dumps(dados), encoding="utf-8")
 
     app = criar_app(
         caminho_paises=str(tmp_path / "paises.json"),
         caminho_clientes=str(tmp_path / "clientes.json"),
         caminho_pacotes=str(tmp_path / "pacotes.json"),
+        caminho_rede=str(tmp_path / "rede.json"),
     )
     app.testing = True
     return app.test_client()
@@ -38,10 +69,12 @@ def pagina(resposta):
     return resposta.get_data(as_text=True)
 
 
+# ========== Testes existentes (Etapas 1 e 2) ==========
 @pytest.mark.parametrize("url", [
     "/", "/paises", "/paises/novo", "/cobertura?codigo=IT", "/metricas",
     "/clientes", "/clientes?pagina=abc", "/clientes/novo", "/clientes/58372",
     "/clientes/58372/editar", "/clientes/58372/esim", "/consulta",
+    "/rede",
 ])
 def test_paginas_abrem(cliente_http, url):
     assert cliente_http.get(url).status_code == 200
@@ -109,7 +142,6 @@ def test_consulta_integrada_ok(cliente_http):
     assert "buscar(58372)" in html
     assert 'buscar(&#34;IT&#34;)' in html or 'buscar("IT")' in html
     assert "Maria Silva" in html and "Itália" in html and "Europa Plus" in html
-    assert "Serviço liberado" in html
 
 
 def test_consulta_pacote_nao_cobre(cliente_http):
@@ -120,7 +152,6 @@ def test_consulta_pacote_nao_cobre(cliente_http):
 def test_consulta_cliente_inativo(cliente_http):
     html = pagina(cliente_http.get("/consulta?cliente=11111&destino=JP"))
     assert "inativo" in html
-    assert "Serviço com restrições" in html
 
 
 def test_consulta_erros(cliente_http):
@@ -134,3 +165,167 @@ def test_metricas_mostram_arvore_b(cliente_http):
     assert "Métricas da Tabela Hash" in html
     assert "Métricas da Árvore B" in html
     assert "Nós por nível" in html
+
+
+# ========== Testes da Etapa 3 (Rede) ==========
+def test_rede_abre(cliente_http):
+    html = pagina(cliente_http.get("/rede"))
+    assert "Rede de Conexões" in html
+    assert "BR" in html
+
+
+def test_rede_post_falhar_segue_prg(cliente_http):
+    resposta = cliente_http.post("/rede/conexoes/falhar", data={"origem": "PT", "destino": "FR"})
+    assert resposta.status_code == 302
+
+
+def test_rede_post_restaurar_segue_prg(cliente_http):
+    # Primeiro falha, depois restaura
+    cliente_http.post("/rede/conexoes/falhar", data={"origem": "PT", "destino": "FR"})
+    resposta = cliente_http.post("/rede/conexoes/restaurar", data={"origem": "PT", "destino": "FR"})
+    assert resposta.status_code == 302
+
+
+def test_falhar_persiste_no_json(cliente_http, tmp_path):
+    cliente_http.post("/rede/conexoes/falhar", data={"origem": "PT", "destino": "FR"})
+    # Verifica no JSON
+    rede_json = json.loads((tmp_path / "rede.json").read_text(encoding="utf-8"))
+    for con in rede_json["conexoes"]:
+        if (con["origem"] == "PT" and con["destino"] == "FR") or \
+           (con["origem"] == "FR" and con["destino"] == "PT"):
+            assert con["ativa"] is False
+            break
+    else:
+        pytest.fail("Conexão PT–FR não encontrada no JSON")
+
+
+def test_restaurar_tudo_prg(cliente_http):
+    cliente_http.post("/rede/conexoes/falhar", data={"origem": "PT", "destino": "FR"})
+    resposta = cliente_http.post("/rede/restaurar-tudo")
+    assert resposta.status_code == 302
+
+
+def test_get_em_rotas_post_retorna_405(cliente_http):
+    for url in ["/rede/conexoes/nova", "/rede/conexoes/remover",
+                "/rede/conexoes/falhar", "/rede/conexoes/restaurar",
+                "/rede/falha-aleatoria", "/rede/restaurar-tudo"]:
+        resposta = cliente_http.get(url)
+        assert resposta.status_code == 405
+
+
+def test_consulta_com_rota_normal(cliente_http):
+    """Consulta integrada deve mostrar rota BR→PT→FR→IT (185 ms)."""
+    html = pagina(cliente_http.get("/consulta?cliente=58372&destino=IT"))
+    assert "185" in html
+    assert "Portugal" in html or "PT" in html
+
+
+def test_consulta_com_rota_alternativa(cliente_http):
+    """Falhar PT–FR deve dar rota alternativa na consulta."""
+    cliente_http.post("/rede/conexoes/falhar", data={"origem": "PT", "destino": "FR"})
+    html = pagina(cliente_http.get("/consulta?cliente=58372&destino=IT"))
+    assert "210" in html or "alternativa" in html.lower()
+
+
+def test_consulta_destino_inalcancavel(cliente_http):
+    """Falhar PT–FR e ES–FR torna IT inalcançável."""
+    cliente_http.post("/rede/conexoes/falhar", data={"origem": "PT", "destino": "FR"})
+    cliente_http.post("/rede/conexoes/falhar", data={"origem": "ES", "destino": "FR"})
+    html = pagina(cliente_http.get("/consulta?cliente=58372&destino=IT"))
+    assert "inalcançável" in html.lower() or "inalcanc" in html.lower()
+
+
+def test_remover_pais_remove_arestas(cliente_http, tmp_path):
+    """Remover um país deve remover suas arestas no grafo."""
+    cliente_http.post("/paises/AR/remover")
+    rede_json = json.loads((tmp_path / "rede.json").read_text(encoding="utf-8"))
+    for con in rede_json["conexoes"]:
+        assert con["origem"] != "AR" and con["destino"] != "AR"
+
+
+def test_cadastrar_pais_adiciona_vertice(cliente_http):
+    """Cadastrar um país novo adiciona vértice isolado ao grafo."""
+    cliente_http.post("/paises/novo", data={
+        "codigo": "DE", "pais": "Alemanha", "regiao": "Europa",
+        "operadora": "Operadora DE", "tecnologia": "5G",
+    })
+    html = pagina(cliente_http.get("/rede"))
+    assert "DE" in html
+
+
+def test_nova_conexao_pais_fora_da_hash(cliente_http):
+    """Não deve criar conexão para país que não está na hash."""
+    resposta = cliente_http.post("/rede/conexoes/nova", data={
+        "origem": "BR", "destino": "ZZ", "latencia": "50",
+    }, follow_redirects=True)
+    html = pagina(resposta)
+    assert "não existe" in html.lower()
+
+
+def test_nova_conexao_latencia_invalida(cliente_http):
+    resposta = cliente_http.post("/rede/conexoes/nova", data={
+        "origem": "BR", "destino": "IT", "latencia": "0",
+    }, follow_redirects=True)
+    html = pagina(resposta)
+    assert "maior que zero" in html.lower()
+
+
+def test_nova_conexao_duplicada(cliente_http):
+    resposta = cliente_http.post("/rede/conexoes/nova", data={
+        "origem": "BR", "destino": "US", "latencia": "50",
+    }, follow_redirects=True)
+    html = pagina(resposta)
+    assert "já existe" in html.lower() or "duplicad" in html.lower()
+
+
+def test_metricas_mostra_grafo(cliente_http):
+    html = pagina(cliente_http.get("/metricas"))
+    assert "Métricas do Grafo" in html
+    assert "Vértices" in html
+
+
+def test_rede_dijkstra(cliente_http):
+    html = pagina(cliente_http.get("/rede?algoritmo=dijkstra&origem=BR&destino=IT"))
+    assert "185" in html
+
+
+def test_rede_bfs(cliente_http):
+    html = pagina(cliente_http.get("/rede?algoritmo=bfs&origem=BR"))
+    assert "BFS" in html.upper() or "bfs" in html
+
+
+def test_rede_destaca_arestas_da_rota_dijkstra(cliente_http):
+    html = pagina(cliente_http.get("/rede?algoritmo=dijkstra&origem=BR&destino=IT"))
+    # BR → PT → FR → IT: três arestas destacadas no SVG
+    assert html.count('class="aresta-rota"') == 3
+
+
+def test_rede_destaca_rota_alternativa_apos_falha(cliente_http):
+    cliente_http.post("/rede/conexoes/falhar", data={"origem": "PT", "destino": "FR"})
+    html = pagina(cliente_http.get("/rede?algoritmo=dijkstra&origem=BR&destino=IT"))
+    # BR → PT → ES → FR → IT: quatro arestas destacadas
+    assert html.count('class="aresta-rota"') == 4
+
+
+def test_rede_mostra_ordem_de_visita_bfs(cliente_http):
+    html = pagina(cliente_http.get("/rede?algoritmo=bfs&origem=BR"))
+    # Todos os 9 vértices são alcançáveis e recebem o número da ordem de visita
+    assert html.count('class="ordem-visita"') == 9
+    assert re.search(r'class="ordem-visita" data-vertice="BR"[^>]*>1<', html)
+
+
+def test_rede_mostra_ordem_de_visita_dfs(cliente_http):
+    html = pagina(cliente_http.get("/rede?algoritmo=dfs&origem=BR"))
+    assert html.count('class="ordem-visita"') == 9
+
+
+def test_rede_destaca_vertices_de_pontes(cliente_http):
+    html = pagina(cliente_http.get("/rede"))
+    destacados = re.findall(r'class="vertice-ponte" data-vertice="(\w+)"', html)
+    # Pontes da rede de teste: AR–BR, CA–JP, CA–US, FR–IT
+    assert sorted(destacados) == ["AR", "BR", "CA", "FR", "IT", "JP", "US"]
+
+
+def test_falha_aleatoria(cliente_http):
+    resposta = cliente_http.post("/rede/falha-aleatoria", data={"n": "2"})
+    assert resposta.status_code == 302

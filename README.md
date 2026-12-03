@@ -35,15 +35,19 @@ Globalsim-ED2/
 │   ├── arquivos/
 │   │   ├── paises.json            # Países atendidos (Tabela Hash)
 │   │   ├── clientes.json          # 1.000 clientes gerados (Árvore B)
-│   │   └── pacotes.json           # Pacotes de serviço (lista)
+│   │   ├── pacotes.json           # Pacotes de serviço (lista)
+│   │   └── rede.json              # Topologia da rede e estado das conexões (Grafo)
 │   ├── estruturas/
 │   │   ├── tabela_hash.py         # Tabela Hash (Etapa 1)
-│   │   └── arvore_b.py            # Árvore B: ArvoreB e NoB (Etapa 2)
+│   │   ├── arvore_b.py            # Árvore B: ArvoreB e NoB (Etapa 2)
+│   │   ├── grafo.py               # Grafo ponderado não direcionado (Etapa 3)
+│   │   └── heap_min.py            # Fila de prioridade mínima própria (Etapa 3)
 │   ├── servicos/
 │   │   ├── persistencia.py        # Leitura/gravação dos JSON (escrita atômica)
 │   │   ├── paises_service.py      # Regras de negócio dos países
 │   │   ├── clientes_service.py    # Regras de negócio dos clientes e eSIMs
 │   │   ├── pacotes_service.py     # Pacotes e cobertura por região
+│   │   ├── rede_service.py        # Regras da rede, falhas e recálculo automático
 │   │   └── consulta.py            # Consulta integrada cliente × destino
 │   ├── scripts/
 │   │   └── gerar_clientes.py      # Gera arquivos/clientes.json (seed fixa)
@@ -58,11 +62,14 @@ Globalsim-ED2/
 │   │   ├── cliente_form.html      # Cadastro e edição de cliente
 │   │   ├── cliente_detalhe.html   # Cliente + caminho da busca na Árvore B
 │   │   ├── cliente_esim.html      # Associação de eSIM e pacote
+│   │   ├── rede.html              # Visualização SVG do grafo, buscas e falhas
 │   │   ├── consulta.html          # Consulta integrada cliente × destino
-│   │   └── metricas.html          # Instrumentação da Hash e da Árvore B
+│   │   └── metricas.html          # Instrumentação da Hash, Árvore B e Grafo
 │   └── tests/
 │       ├── test_tabela_hash.py    # Testes da Tabela Hash
 │       ├── test_arvore_b.py       # Testes da Árvore B e do serviço de clientes
+│       ├── test_heap_min.py       # Testes da fila de prioridade HeapMin
+│       ├── test_grafo.py          # Testes do Grafo (BFS, DFS, Dijkstra, falhas, pontes)
 │       └── test_app.py            # Testes das rotas e da consulta integrada
 ├── .gitignore
 └── README.md
@@ -187,13 +194,51 @@ Todas as alterações usam POST e seguem Post/Redirect/Get, com mensagens via `f
 
 ---
 
+## 🌐 Etapa 3 — Grafos (`globalsim/estruturas/grafo.py` e `heap_min.py`)
+
+A topologia da rede internacional é modelada como um **grafo ponderado e não direcionado**, implementado do zero (sem `igraph`, `networkx`, `heapq` ou `deque`).
+
+* **Representação por lista de adjacência:** listas paralelas `_vertices: list[str]` (códigos ISO dos países) e `_adjacencia: list[list[tuple]]`, onde cada entrada é `(indice_vizinho, latencia, ativa)`. Como o grafo possui menos de 30 vértices, a resolução de índice por código usa varredura linear simples (`_indice`).
+* **Fila de prioridade própria (`HeapMin`):** heap binário de mínimo implementado manualmente sobre uma lista (`inserir`, `extrair_minimo`, `vazio`, `__len__`), usado pelo algoritmo de Dijkstra.
+* **Algoritmos implementados:**
+  * **BFS (`bfs(origem)`):** fila com lista + índice de cabeça (sem `deque`), ordem determinística por código alfabético dos vizinhos ativos. Retorna ordem de visita, nível e pai.
+  * **DFS (`dfs(origem)`):** iterativo com pilha própria (`list`), mesma ordenação alfabética determinística.
+  * **Dijkstra (`dijkstra(origem, destino, ignorar_falhas=False)`):** usa `HeapMin` com inserção *lazy* e relaxamento explícito de arestas, retornando `(caminho, custo)` ou `None` se inalcançável.
+  * **Pontes (`pontes()`):** algoritmo de Tarjan iterativo (`disc[]`/`low[]`) sobre arestas ativas, identificando conexões críticas cuja queda desconecta parte da rede.
+* **Coerência entre estruturas:** todo vértice do grafo deve existir na **Tabela Hash** (`PaisesService`). Ao cadastrar um país, ele entra no grafo como vértice isolado; ao removê-lo, o vértice e todas as suas arestas são removidos e persistidos em `arquivos/rede.json`.
+* **Consulta final integrada (`/consulta`):** executa os 6 passos completos — Árvore B (cliente), Tabela Hash (destino), Pacotes (cobertura), Grafo (origem padrão `BR` e destino), Dijkstra (melhor rota e latência estimada) e detecção de rota alternativa ou destino temporariamente inalcançável.
+* **Visualização (`/rede`):** diagrama SVG gerado no servidor via Jinja2 com destaque para a rota do Dijkstra, numeração da ordem de visita em BFS/DFS, arestas inativas tracejadas em vermelho e borda laranja para vértices ligados a pontes.
+
+### Rotas da Etapa 3
+| Método | Rota | Função |
+|---|---|---|
+| GET | `/rede` | Visualização SVG da rede + execução de BFS, DFS e Dijkstra |
+| POST | `/rede/conexoes/nova` | Adiciona conexão entre países cadastrados na Hash |
+| POST | `/rede/conexoes/remover` | Remove conexão existente |
+| POST | `/rede/conexoes/falhar` | Marca conexão como inativa (dispara recálculo) |
+| POST | `/rede/conexoes/restaurar` | Restaura conexão inativa (dispara recálculo) |
+| POST | `/rede/falha-aleatoria` | Derruba `n` conexões ativas aleatoriamente |
+| POST | `/rede/restaurar-tudo` | Restaura todas as conexões inativas |
+
+---
+
 ## 💡 Diferencial da Equipe
 
 ### Tema: Simulação de Falhas de Conexões e Recálculo Automático das Rotas
 
-* **Objetivo:** Simular quedas e indisponibilidades temporárias em enlaces da rede internacional e recalcular automaticamente a melhor rota alternativa de menor latência para o cliente.
-* **Problema Resolvido:** Em operadoras globais de telecomunicações, rompimentos de cabos submarinos ou degradações de enlaces terrestres interrompem o fluxo de dados. O recálculo automatizado confere tolerância a falhas e alta disponibilidade ao serviço de eSIM.
-* **Plano de Integração no Sistema:**
-  * **Etapa 1 (Atual):** Modelagem estrutural dos países e operadoras na Tabela Hash, com persistência e padronização dos códigos-chave para identificação dos nós da malha.
-  * **Etapa 2:** Mapeamento dos clientes indexados na Árvore B para identificar quais usuários e pacotes de viagem são impactados caso links específicos fiquem indisponíveis.
-  * **Etapa 3:** Modelagem completa do grafo ponderado com BFS, DFS e Dijkstra. A interface fornecerá um painel administrativo para desativar conexões com um clique, disparando o recálculo imediato do caminho ótimo no subgrafo operacional ativo.
+* **Problema Resolvido:** Em operadoras globais de telecomunicações, rompimentos de cabos submarinos ou falhas em enlaces terrestres interrompem o tráfego. O GlobalSIM simula quedas de conexões em tempo real e recalcula automaticamente a melhor rota alternativa de menor latência (ou informa a inalcançabilidade e o componente alcançável), sem intervenção manual.
+* **Algoritmos e Decisões de Implementação:**
+  * **Estado nas arestas (`ativa: true|false`):** falhar uma conexão **não** a remove do grafo — ela permanece em `rede.json` com `ativa: false` e pode ser restaurada a qualquer momento.
+  * **Iterador único `vizinhos_ativos(v)`:** BFS, DFS, Dijkstra e `esta_conectado` compartilham o mesmo método para filtrar arestas inativas, garantindo consistência. O parâmetro `ignorar_falhas=True` permite calcular a rota ideal original para comparação.
+  * **Redundâncias planejadas:** além das 7 conexões base do enunciado (`BR–US`, `BR–PT`, `PT–ES`, `PT–FR`, `FR–IT`, `US–CA`, `CA–JP`), `rede.json` inclui `ES–FR` (35 ms), `US–PT` (90 ms) e `BR–AR` (45 ms) para tornar o desvio de rota visível na demonstração sem alterar a rota ótima normal (`BR → PT → FR → IT`, 185 ms).
+  * **Recálculo automático e histórico (`RedeService`):** toda falha ou restauração dispara `recalcular()`, comparando a rota atual com a rota ideal de `BR` para cada destino atendido (`inalterada`, `desviada` com `delta_ms`, ou `inalcancavel` com `componente_alcancavel` via BFS) e registrando um histórico dos últimos 20 eventos.
+  * **Detecção de pontes (Tarjan):** identifica automaticamente enlaces críticos (como `FR–IT` e `BR–AR`) que não possuem caminho alternativo.
+* **Integração entre as 3 Estruturas:**
+  * **Tabela Hash:** valida todos os vértices e conexões; não permite conectar países não atendidos.
+  * **Árvore B + Consulta Integrada (`/consulta`):** usa o estado atual do grafo para liberar ou restringir o serviço do cliente, exibindo alertas de *"Rota alternativa (falha em ...)"* com a latência extra ou *"Destino temporariamente inalcançável"*.
+
+### Como demonstrar o cenário de falhas (`185 → 210 → inalcançável → 185`)
+1. Acesse **`/rede`** (ou **`/consulta?cliente=58372&destino=IT`**) com a rede normal: Dijkstra retorna **`BR → PT → FR → IT`** com **`185 ms`**.
+2. Em **`/rede`**, clique em **Falhar** na conexão **`PT – FR`**: o recálculo automático desvia a rota para **`BR → PT → ES → FR → IT`** (**`210 ms`**, delta **`+25 ms`**), exibindo o impacto e o histórico.
+3. Clique em **Falhar** também em **`ES – FR`**: **`IT`** fica **inalcançável** (`None`), e o componente alcançável a partir de `BR` (via BFS) não inclui `FR` nem `IT`.
+4. Clique em **Restaurar Tudo**: a rota retorna imediatamente para **`BR → PT → FR → IT`** (**`185 ms`**).

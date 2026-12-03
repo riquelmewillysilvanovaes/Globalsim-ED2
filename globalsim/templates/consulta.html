@@ -6,15 +6,20 @@
 <h1 class="h3 py-3 border-bottom mb-4">Consulta Integrada: Cliente × Destino</h1>
 
 <form method="get" action="{{ url_for('consulta_integrada') }}" class="row g-3 align-items-end mb-4">
-  <div class="col-md-4">
+  <div class="col-md-3">
     <label for="campo-cliente" class="form-label">ID do cliente</label>
     <input type="text" id="campo-cliente" name="cliente" class="form-control" inputmode="numeric"
            required autocomplete="off" placeholder="Ex: 58372" value="{{ cliente_id }}">
   </div>
-  <div class="col-md-3">
-    <label for="campo-destino" class="form-label">Destino (código do país)</label>
+  <div class="col-md-2">
+    <label for="campo-destino" class="form-label">Destino</label>
     <input type="text" id="campo-destino" name="destino" class="form-control text-uppercase"
            maxlength="2" required autocomplete="off" placeholder="Ex: IT" value="{{ destino }}">
+  </div>
+  <div class="col-md-2">
+    <label for="campo-origem" class="form-label">Origem</label>
+    <input type="text" id="campo-origem" name="origem" class="form-control text-uppercase"
+           maxlength="2" autocomplete="off" placeholder="BR" value="{{ origem }}">
   </div>
   <div class="col-md-3">
     <button class="btn btn-primary w-100" type="submit"><i class="bi bi-search me-1"></i>Consultar</button>
@@ -26,7 +31,7 @@
 
   {% if r.busca_arvore %}
   <div class="row g-4 mb-4">
-    <!-- 1. Árvore B -->
+    {# 1. Árvore B #}
     <div class="col-lg-4">
       <div class="card border-0 shadow-sm h-100">
         <div class="card-body">
@@ -51,7 +56,7 @@
       </div>
     </div>
 
-    <!-- 2. Tabela Hash -->
+    {# 2. Tabela Hash #}
     <div class="col-lg-4">
       <div class="card border-0 shadow-sm h-100">
         <div class="card-body">
@@ -72,7 +77,7 @@
       </div>
     </div>
 
-    <!-- 3. Pacote -->
+    {# 3. Pacote #}
     <div class="col-lg-4">
       <div class="card border-0 shadow-sm h-100">
         <div class="card-body">
@@ -94,6 +99,64 @@
       </div>
     </div>
   </div>
+
+  {# 4–6. Grafo + Dijkstra #}
+  {% if r.rota %}
+  <div class="row g-4 mb-4">
+    <div class="col-lg-6">
+      <div class="card border-0 shadow-sm h-100">
+        <div class="card-body">
+          <h2 class="h6 text-uppercase text-muted fw-semibold">4–5. Grafo + Dijkstra</h2>
+          {% if r.rota.inalcancavel is defined and r.rota.inalcancavel %}
+            <div class="alert alert-danger mt-2 mb-2">
+              <strong>Destino temporariamente inalcançável</strong>
+            </div>
+            <p class="small text-muted">Componente alcançável a partir de {{ r.entrada.origem }}:</p>
+            <div class="d-flex flex-wrap gap-1">
+              {% for v in r.rota.componente_alcancavel %}
+                <span class="badge bg-light text-dark border">{{ v }}</span>
+              {% endfor %}
+            </div>
+          {% else %}
+            <div class="mt-2 mb-2">
+              <strong>Rota:</strong> {{ r.rota.nomes | join(" → ") }}<br>
+              <strong>Latência estimada:</strong> {{ r.rota.latencia|int }} ms
+            </div>
+            {% if r.rota_alternativa %}
+              <div class="alert alert-warning mt-2 mb-2">
+                <strong>Rota alternativa</strong>
+                {% if r.falhas_na_rota_ideal %}(falha em {{ r.falhas_na_rota_ideal | join(", ") }}){% endif %}
+                — +{{ r.latencia_extra|int }} ms em relação à rota ideal.
+              </div>
+            {% endif %}
+          {% endif %}
+          {% if r.rota.metricas_dijkstra %}
+            <div class="small text-muted mt-2">
+              {{ r.rota.metricas_dijkstra.vertices_relaxados }} vértices relaxados ·
+              {{ r.rota.metricas_dijkstra.arestas_relaxadas }} arestas relaxadas ·
+              heap máx: {{ r.rota.metricas_dijkstra.tamanho_max_heap }} ·
+              {{ r.rota.metricas_dijkstra.tempo_ms }} ms
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    {% if r.rota_ideal and r.rota_alternativa %}
+    <div class="col-lg-6">
+      <div class="card border-0 shadow-sm h-100">
+        <div class="card-body">
+          <h2 class="h6 text-uppercase text-muted fw-semibold">Rota Ideal (sem falhas)</h2>
+          <div class="mt-2">
+            <strong>Rota:</strong> {{ r.rota_ideal.nomes | join(" → ") }}<br>
+            <strong>Latência:</strong> {{ r.rota_ideal.latencia|int }} ms
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
   {% endif %}
 
   {% for erro in r.erros %}
@@ -117,10 +180,14 @@ Validade:   {{ r.pacote.validade_dias }} dias
 {% endif %}
 Destino:    {{ r.pais.pais }}
 Cobertura:  Disponível
-Tecnologia: {{ r.pais.tecnologia }}</pre>
+Tecnologia: {{ r.pais.tecnologia }}
+{% if r.rota and not r.rota.get("inalcancavel") %}
+Rota:       {{ r.rota.nomes | join(" → ") }}
+Latência:   {{ r.rota.latencia|int }} ms{% endif %}</pre>
       {% if r.pode_conectar %}
         <div class="alert alert-success mb-0"><strong>Serviço liberado</strong> para {{ r.pais.pais }}.
-          A melhor rota (Dijkstra) entra na Etapa 3.</div>
+          {% if r.rota %}Rota: {{ r.rota.codigos | join(" → ") }} ({{ r.rota.latencia|int }} ms).{% endif %}
+        </div>
       {% else %}
         <div class="alert alert-warning mb-0"><strong>Serviço com restrições</strong> — veja os avisos acima.</div>
       {% endif %}

@@ -1,0 +1,102 @@
+{
+  "posicoes": {
+    "CA": [
+      170,
+      70
+    ],
+    "US": [
+      180,
+      170
+    ],
+    "BR": [
+      270,
+      330
+    ],
+    "AR": [
+      250,
+      450
+    ],
+    "PT": [
+      450,
+      190
+    ],
+    "ES": [
+      480,
+      260
+    ],
+    "FR": [
+      540,
+      150
+    ],
+    "IT": [
+      630,
+      220
+    ],
+    "JP": [
+      850,
+      130
+    ]
+  },
+  "conexoes": [
+    {
+      "origem": "AR",
+      "destino": "BR",
+      "latencia": 45,
+      "ativa": true
+    },
+    {
+      "origem": "BR",
+      "destino": "US",
+      "latencia": 80,
+      "ativa": true
+    },
+    {
+      "origem": "BR",
+      "destino": "PT",
+      "latencia": 120,
+      "ativa": true
+    },
+    {
+      "origem": "CA",
+      "destino": "US",
+      "latencia": 20,
+      "ativa": true
+    },
+    {
+      "origem": "CA",
+      "destino": "JP",
+      "latencia": 110,
+      "ativa": true
+    },
+    {
+      "origem": "ES",
+      "destino": "PT",
+      "latencia": 30,
+      "ativa": true
+    },
+    {
+      "origem": "ES",
+      "destino": "FR",
+      "latencia": 35,
+      "ativa": true
+    },
+    {
+      "origem": "FR",
+      "destino": "PT",
+      "latencia": 40,
+      "ativa": true
+    },
+    {
+      "origem": "FR",
+      "destino": "IT",
+      "latencia": 25,
+      "ativa": true
+    },
+    {
+      "origem": "PT",
+      "destino": "US",
+      "latencia": 90,
+      "ativa": true
+    }
+  ]
+}

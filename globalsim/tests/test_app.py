@@ -335,6 +335,59 @@ def test_rede_mostra_mapa_de_fundo(cliente_http):
     assert b"<svg" in resposta.data
 
 
+def dados_mapa(html):
+    """Extrai o JSON que a página entrega ao Leaflet."""
+    trecho = re.search(r'<script type="application/json" id="dados-mapa">(.*?)</script>', html, re.S)
+    assert trecho, "bloco dados-mapa não encontrado"
+    return json.loads(trecho.group(1))
+
+
+def test_rede_tem_aba_do_mapa_leaflet(cliente_http):
+    html = pagina(cliente_http.get("/rede"))
+    assert 'id="mapa-leaflet"' in html
+    assert "leaflet@1.9.4/dist/leaflet.js" in html
+    assert 'integrity="sha256-' in html
+    mapa = dados_mapa(html)
+    assert len(mapa["vertices"]) == 9          # os 9 países de teste têm coordenada
+    assert len(mapa["arestas"]) == 10
+    assert mapa["sem_coordenadas"] == []
+
+
+def test_mapa_marca_rota_do_dijkstra(cliente_http):
+    mapa = dados_mapa(pagina(cliente_http.get("/rede?algoritmo=dijkstra&origem=BR&destino=IT")))
+    rota = sorted(tuple(sorted((a["a"], a["b"]))) for a in mapa["arestas"] if a["na_rota"])
+    assert rota == [("BR", "PT"), ("FR", "IT"), ("FR", "PT")]
+    na_rota = sorted(v["codigo"] for v in mapa["vertices"] if v["na_rota"])
+    assert na_rota == ["BR", "FR", "IT", "PT"]
+
+
+def test_mapa_mostra_ordem_bfs(cliente_http):
+    mapa = dados_mapa(pagina(cliente_http.get("/rede?algoritmo=bfs&origem=BR")))
+    ordem = {v["codigo"]: v["ordem_visita"] for v in mapa["vertices"]}
+    assert ordem["BR"] == 1
+    assert sorted(ordem.values()) == list(range(1, 10))
+
+
+def test_mapa_mostra_conexao_em_falha(cliente_http):
+    cliente_http.post("/rede/conexoes/falhar", data={"origem": "PT", "destino": "FR"})
+    mapa = dados_mapa(pagina(cliente_http.get("/rede")))
+    estado = {tuple(sorted((a["a"], a["b"]))): a["ativa"] for a in mapa["arestas"]}
+    assert estado[("FR", "PT")] is False
+    assert estado[("BR", "PT")] is True
+
+
+def test_mapa_lista_pais_sem_coordenada(cliente_http):
+    cliente_http.post("/paises/novo", data={
+        "codigo": "ZZ", "pais": "Zelândia", "regiao": "Oceania",
+        "operadora": "Operadora ZZ", "tecnologia": "5G",
+    })
+    html = pagina(cliente_http.get("/rede"))
+    mapa = dados_mapa(html)
+    assert mapa["sem_coordenadas"] == ["ZZ"]
+    assert "ZZ" not in [v["codigo"] for v in mapa["vertices"]]
+    assert "Sem coordenadas, fora do mapa: ZZ" in html
+
+
 def test_falha_aleatoria(cliente_http):
     resposta = cliente_http.post("/rede/falha-aleatoria", data={"n": "2"})
     assert resposta.status_code == 302

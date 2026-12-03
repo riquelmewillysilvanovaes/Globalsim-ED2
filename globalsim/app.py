@@ -30,6 +30,7 @@ def criar_app(caminho_paises=None, caminho_clientes=None, caminho_pacotes=None,
         caminho_rede or config.CAMINHO_REDE,
         paises,
         origem_padrao=config.ORIGEM_PADRAO,
+        caminho_coordenadas=config.CAMINHO_COORDENADAS,
     )
     consulta = ConsultaIntegrada(clientes, paises, pacotes, rede)
 
@@ -274,6 +275,7 @@ def criar_app(caminho_paises=None, caminho_clientes=None, caminho_pacotes=None,
             historico=rede.historico(),
             pontes=rede.pontes(),
             metricas=rede.metricas(),
+            mapa=rede.dados_mapa(resultado_alg),
         )
 
     @app.route("/rede/conexoes/nova", methods=["POST"])

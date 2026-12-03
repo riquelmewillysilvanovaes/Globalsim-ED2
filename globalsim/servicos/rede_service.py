@@ -15,12 +15,21 @@ from servicos.persistencia import carregar_json, salvar_json
 
 
 class RedeService:
-    def __init__(self, caminho_json: str, paises_service, origem_padrao: str = "BR"):
+    def __init__(self, caminho_json: str, paises_service, origem_padrao: str = "BR",
+                 caminho_coordenadas: str = None):
         self.caminho_json = caminho_json
         self.paises = paises_service
         self.origem_padrao = origem_padrao
         self.grafo = Grafo()
-        self._posicoes = {}       # codigo -> [x, y]
+        self._posicoes = {}       # codigo -> [x, y] (esquema SVG)
+        # codigo -> [lat, lon] (mapa Leaflet). Arquivo só de leitura: o mapa
+        # apenas desenha; quem decide rotas e alcance continua sendo o Grafo.
+        self._coordenadas = {}
+        if caminho_coordenadas:
+            dados = carregar_json(caminho_coordenadas, padrao={})
+            for codigo, valor in dados.items():
+                if not codigo.startswith("_"):  # ignora comentários do JSON
+                    self._coordenadas[codigo.strip().upper()] = valor
         self._historico = []      # lista de eventos (últimos 20 mostrados)
         # contadores acumulados
         self._total_recalculos = 0
@@ -255,6 +264,71 @@ class RedeService:
     def posicoes(self) -> dict:
         self._atribuir_posicoes_faltantes()
         return dict(self._posicoes)
+
+    def dados_mapa(self, resultado_alg=None) -> dict:
+        """Dados prontos para o mapa Leaflet de /rede.
+
+        Não roda nenhum algoritmo: só junta o que o Grafo já calculou
+        (arestas, estado ativa/inativa, pontes, rota do Dijkstra e ordem de
+        visita do BFS/DFS) com as coordenadas e o nome do país (Tabela Hash).
+        Países sem coordenada ficam em `sem_coordenadas` e não são desenhados.
+        """
+        caminho = []
+        ordem_visita = []
+        if resultado_alg and resultado_alg["dados"]:
+            if resultado_alg["tipo"] == "dijkstra":
+                caminho = resultado_alg["dados"][0]
+            elif resultado_alg["tipo"] in ("bfs", "dfs"):
+                for item in resultado_alg["dados"]:
+                    ordem_visita.append(item["vertice"])
+
+        # pares consecutivos da rota, nos dois sentidos (grafo não direcionado)
+        pares_rota = []
+        for i in range(len(caminho) - 1):
+            pares_rota.append((caminho[i], caminho[i + 1]))
+            pares_rota.append((caminho[i + 1], caminho[i]))
+
+        vertices_ponte = []
+        for a, b in self.grafo.pontes():
+            vertices_ponte.append(a)
+            vertices_ponte.append(b)
+
+        vertices = []
+        sem_coordenadas = []
+        for codigo in self.grafo.vertices():
+            if codigo not in self._coordenadas:
+                sem_coordenadas.append(codigo)
+                continue
+            lat, lon = self._coordenadas[codigo]
+            pais = self.paises.consultar(codigo)
+            ordem = None
+            if codigo in ordem_visita:
+                ordem = ordem_visita.index(codigo) + 1
+            vertices.append({
+                "codigo": codigo,
+                "nome": pais["pais"] if pais else codigo,
+                "lat": lat,
+                "lon": lon,
+                "na_rota": codigo in caminho,
+                "ponte": codigo in vertices_ponte,
+                "ordem_visita": ordem,
+            })
+
+        arestas = []
+        for a, b, latencia, ativa in self.grafo.arestas():
+            if a not in self._coordenadas or b not in self._coordenadas:
+                continue
+            arestas.append({
+                "a": a,
+                "b": b,
+                "de": self._coordenadas[a],
+                "para": self._coordenadas[b],
+                "latencia": latencia,
+                "ativa": ativa,
+                "na_rota": (a, b) in pares_rota,
+            })
+
+        return {"vertices": vertices, "arestas": arestas, "sem_coordenadas": sem_coordenadas}
 
     def ultimo_impacto(self) -> list:
         return list(self._ultimo_impacto)

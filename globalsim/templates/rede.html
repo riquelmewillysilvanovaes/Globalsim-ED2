@@ -24,9 +24,27 @@
           <span><svg width="20" height="4"><line x1="0" y1="2" x2="20" y2="2" stroke="#dc3545" stroke-width="2" stroke-dasharray="4,3"/></svg> Inativa</span>
           <span><svg width="20" height="4"><line x1="0" y1="2" x2="20" y2="2" stroke="#0d6efd" stroke-width="4"/></svg> Rota Dijkstra</span>
           <span><svg width="14" height="14"><circle cx="7" cy="7" r="6" fill="none" stroke="#fd7e14" stroke-width="2"/></svg> Ponte</span>
-          <span class="text-muted">Mapa esquemático (fora de escala)</span>
         </div>
 
+        {# Abas: esquema SVG (offline, sempre funciona) e mapa real (Leaflet, precisa de internet) #}
+        <ul class="nav nav-tabs small mb-2" role="tablist">
+          <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="tab-esquema" data-bs-toggle="tab" data-bs-target="#aba-esquema"
+                    type="button" role="tab" aria-controls="aba-esquema" aria-selected="true">
+              <i class="bi bi-diagram-3 me-1"></i>Esquema
+            </button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-mapa" data-bs-toggle="tab" data-bs-target="#aba-mapa"
+                    type="button" role="tab" aria-controls="aba-mapa" aria-selected="false">
+              <i class="bi bi-globe-americas me-1"></i>Mapa real
+            </button>
+          </li>
+        </ul>
+
+        <div class="tab-content">
+        <div class="tab-pane fade show active" id="aba-esquema" role="tabpanel" aria-labelledby="tab-esquema">
+        <p class="small text-muted mb-1">Mapa esquemático (fora de escala).</p>
         <svg viewBox="0 0 950 520" class="w-100" style="max-height: 460px; background: #fafafa; border-radius: 12px;">
           {# Mapa de fundo: só decoração, desenhado nas mesmas coordenadas de rede.json #}
           <image class="mapa-fundo" href="{{ url_for('static', filename='img/mapa_mundi.svg') }}"
@@ -117,6 +135,28 @@
             {% endif %}
           {% endfor %}
         </svg>
+        </div>
+
+        {# Mapa real: o Leaflet só desenha os dados de dados-mapa, calculados no servidor #}
+        <div class="tab-pane fade" id="aba-mapa" role="tabpanel" aria-labelledby="tab-mapa">
+          <div class="d-flex gap-2 mb-2">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-mapa-mundo">
+              <i class="bi bi-globe me-1"></i>Mundo
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-mapa-europa">
+              <i class="bi bi-zoom-in me-1"></i>Ver Europa
+            </button>
+          </div>
+          <div id="mapa-leaflet" style="height: 460px; border-radius: 12px;"></div>
+          <p class="small text-muted mt-1 mb-0">
+            Posições reais (centro de cada país). Use o zoom para separar os países da Europa.
+            {% if mapa.sem_coordenadas %}
+              Sem coordenadas, fora do mapa: {{ mapa.sem_coordenadas | join(", ") }}.
+            {% endif %}
+          </p>
+        </div>
+        </div>
+        <script type="application/json" id="dados-mapa">{{ mapa | tojson }}</script>
 
         {# Resultado do algoritmo #}
         {% if resultado_alg %}
@@ -374,4 +414,123 @@
 </div>
 {% endif %}
 
+{% endblock %}
+
+{% block scripts %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  .vertice-mapa {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: #f8f9fa; border: 2px solid #6c757d;
+    display: flex; align-items: center; justify-content: center;
+    font: bold 11px sans-serif; color: #212529; position: relative;
+  }
+  .vertice-mapa.ponte { border-color: #fd7e14; }
+  .vertice-mapa.na-rota { background: #cfe2ff; border: 3px solid #0d6efd; }
+  .vertice-mapa .ordem {
+    position: absolute; top: -9px; right: -9px; width: 18px; height: 18px;
+    border-radius: 50%; background: #198754; color: white; font-size: 9px;
+    display: flex; align-items: center; justify-content: center;
+  }
+</style>
+<script>
+// O mapa NÃO calcula nada: BFS, DFS, Dijkstra e pontes já vieram prontos do
+// servidor (Grafo em Python) dentro de #dados-mapa. Aqui só desenhamos.
+(function () {
+  const dados = JSON.parse(document.getElementById("dados-mapa").textContent);
+  const abaMapa = document.getElementById("tab-mapa");
+  let mapa = null;
+
+  // Uma aresta que atravessa o Pacífico (ex.: CA–JP) seria desenhada pelo lado
+  // errado do mapa-múndi. Nesse caso ela é cortada em dois pedaços na linha
+  // de data (longitude ±180), como nos mapas impressos.
+  function segmentos(de, para) {
+    const [lat1, lon1] = de;
+    const [lat2, lon2] = para;
+    if (Math.abs(lon2 - lon1) <= 180) {
+      return [[de, para]];
+    }
+    const lon2Ajustada = lon2 > lon1 ? lon2 - 360 : lon2 + 360;
+    const limite = lon1 > 0 ? 180 : -180;
+    const fracao = (limite - lon1) / (lon2Ajustada - lon1);
+    const latCorte = lat1 + (lat2 - lat1) * fracao;
+    return [[de, [latCorte, limite]], [[latCorte, -limite], para]];
+  }
+
+  function estiloAresta(aresta) {
+    if (aresta.na_rota) return { color: "#0d6efd", weight: 5, opacity: 0.9 };
+    if (!aresta.ativa) return { color: "#dc3545", weight: 3, dashArray: "6 6", opacity: 0.8 };
+    return { color: "#495057", weight: 2, opacity: 0.7 };
+  }
+
+  function criarMapa() {
+    mapa = L.map("mapa-leaflet", { worldCopyJump: false, minZoom: 1 });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 8,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(mapa);
+
+    dados.arestas.forEach(function (aresta) {
+      const situacao = aresta.ativa ? "ativa" : "em falha";
+      L.polyline(segmentos(aresta.de, aresta.para), estiloAresta(aresta))
+        .bindTooltip(aresta.a + "–" + aresta.b + ": " + aresta.latencia + " ms (" + situacao + ")",
+                     { sticky: true })
+        .addTo(mapa);
+    });
+
+    dados.vertices.forEach(function (v) {
+      let classes = "vertice-mapa";
+      if (v.ponte) classes += " ponte";
+      if (v.na_rota) classes += " na-rota";
+      let html = v.codigo;
+      if (v.ordem_visita !== null) html += '<span class="ordem">' + v.ordem_visita + "</span>";
+
+      L.marker([v.lat, v.lon], {
+        icon: L.divIcon({ className: "", html: '<div class="' + classes + '">' + html + "</div>",
+                          iconSize: [34, 34], iconAnchor: [17, 17] }),
+      })
+        .bindTooltip(v.nome)
+        .addTo(mapa);
+    });
+
+    verMundo();
+  }
+
+  function verMundo() {
+    const limites = dados.vertices.map(function (v) { return [v.lat, v.lon]; });
+    if (limites.length > 0) {
+      mapa.fitBounds(limites, { padding: [30, 30] });
+    } else {
+      mapa.setView([20, 0], 2);
+    }
+  }
+
+  // Na visão do mundo os países europeus ficam colados; este atalho aproxima
+  // a região (retângulo fixo da Península Ibérica até a Itália).
+  document.getElementById("btn-mapa-mundo").addEventListener("click", function () {
+    if (mapa !== null) verMundo();
+  });
+  document.getElementById("btn-mapa-europa").addEventListener("click", function () {
+    if (mapa !== null) mapa.fitBounds([[35, -11], [52, 19]]);
+  });
+
+  // O Leaflet precisa que o contêiner esteja visível para medir o tamanho,
+  // por isso o mapa só é criado (ou reajustado) quando a aba é aberta.
+  abaMapa.addEventListener("shown.bs.tab", function () {
+    localStorage.setItem("globalsim-aba-rede", "mapa");
+    if (mapa === null) criarMapa(); else mapa.invalidateSize();
+  });
+  document.getElementById("tab-esquema").addEventListener("shown.bs.tab", function () {
+    localStorage.setItem("globalsim-aba-rede", "esquema");
+  });
+
+  // Depois de um POST (Post/Redirect/Get), volta para a aba que estava aberta.
+  if (localStorage.getItem("globalsim-aba-rede") === "mapa") {
+    bootstrap.Tab.getOrCreateInstance(abaMapa).show();
+  }
+})();
+</script>
 {% endblock %}

@@ -5,7 +5,19 @@ Aqui fica a validação, a regra de negócio e a persistência em JSON. As rotas
 Flask (app.py) só chamam estes métodos, e a busca/inserção/listagem de fato é
 feita pela ArvoreB (estruturas/arvore_b.py), indexada pelo ID do cliente.
 
-Fluxo: JSON -> carrega na ArvoreB -> operações -> salva a ArvoreB no JSON.
+Separação entre ÍNDICE e DADOS (como num banco de dados):
+  - self._registros: vetor com os dados completos dos clientes (nome, e-mail,
+    eSIM, pacote, status). É o "arquivo de dados". Cada cliente fica numa
+    posição fixa e o vetor NUNCA é percorrido para procurar alguém: só é
+    acessado pela posição, em O(1).
+  - self.arvore: o índice. Cada chave é um ID e o valor associado é só a
+    POSIÇÃO do cliente em self._registros (um inteiro).
+
+Buscar o cliente 58372:
+  1. arvore.buscar(58372) desce pela Árvore B e devolve a posição, ex.: 417;
+  2. self._registros[417] devolve os dados completos.
+
+Fluxo: JSON -> vetor de registros + índice na ArvoreB -> operações -> JSON.
 """
 import random
 
@@ -21,12 +33,41 @@ class ClientesService:
     def __init__(self, caminho_json, pacotes, grau_minimo=GRAU_MINIMO_PADRAO):
         self.caminho_json = caminho_json
         self.pacotes = pacotes
-        self.arvore = ArvoreB(grau_minimo)
+        self.arvore = ArvoreB(grau_minimo)  # índice: ID -> posição em _registros
+        self._registros = []                 # dados: posição -> dict do cliente
         self.carregar()
+
+    # ---------- vetor de registros ----------
+    def _guardar_registro(self, cliente_id, cliente):
+        """Guarda um cliente novo no fim do vetor e indexa a posição na Árvore B.
+
+        Retorna False (sem guardar nada) se o ID já existe: quem detecta a
+        duplicata é a própria árvore, ao recusar a chave repetida.
+        """
+        posicao = len(self._registros)
+        if not self.arvore.inserir(cliente_id, posicao):
+            return False
+        self._registros.append(cliente)
+        return True
+
+    def _posicao(self, cliente_id):
+        """Busca o ID na Árvore B e devolve a posição do registro, ou None."""
+        numero = self.converter_id(cliente_id)
+        if numero is None:
+            return None
+        return self.arvore.buscar(numero)
+
+    def _clientes_em_ordem(self):
+        """Clientes em ordem de ID: o percurso em ordem da árvore dá as posições,
+        e cada posição é lida direto no vetor de registros."""
+        clientes = []
+        for posicao in self.arvore.percorrer_em_ordem():
+            clientes.append(self._registros[posicao])
+        return clientes
 
     # ---------- persistência ----------
     def carregar(self):
-        """Lê o JSON e insere cada cliente na Árvore B.
+        """Lê o JSON, guarda cada cliente no vetor e indexa o ID na Árvore B.
 
         O JSON é salvo em ordem de ID (fica legível), mas inserir chaves já
         ordenadas é o pior caso da Árvore B com split proativo: cada split
@@ -39,11 +80,11 @@ class ClientesService:
         registros = carregar_json(self.caminho_json, padrao=[])
         random.Random(SEED_CARGA).shuffle(registros)
         for registro in registros:
-            self.arvore.inserir(registro["id"], registro)
+            self._guardar_registro(registro["id"], registro)
 
     def salvar(self):
-        """Grava no JSON os clientes da Árvore B, em ordem de ID (percurso em ordem)."""
-        salvar_json(self.caminho_json, self.arvore.percorrer_em_ordem())
+        """Grava no JSON os clientes em ordem de ID (percurso em ordem da Árvore B)."""
+        salvar_json(self.caminho_json, self._clientes_em_ordem())
 
     # ---------- validação ----------
     @staticmethod
@@ -135,23 +176,24 @@ class ClientesService:
             "pacote": pacote,
             "status": status,
         }
-        if not self.arvore.inserir(cliente_id, cliente):
+        if not self._guardar_registro(cliente_id, cliente):
             return False, f"Já existe um cliente com o ID {cliente_id}.", None
         self.salvar()
         return True, f"Cliente {nome} (ID {cliente_id}) cadastrado com sucesso.", cliente_id
 
     def consultar(self, cliente_id):
-        """Busca na Árvore B. Retorna o dict do cliente ou None."""
-        numero = self.converter_id(cliente_id)
-        if numero is None:
+        """Busca o ID na Árvore B e lê o cliente na posição encontrada. Dict ou None."""
+        posicao = self._posicao(cliente_id)
+        if posicao is None:
             return None
-        return self.arvore.buscar(numero)
+        return self._registros[posicao]
 
     def alterar(self, cliente_id, dados):
         """Altera nome, e-mail e status. O ID é a chave e não muda. Retorna (ok, mensagem)."""
-        atual = self.consultar(cliente_id)
-        if atual is None:
+        posicao = self._posicao(cliente_id)
+        if posicao is None:
             return False, f"Cliente {cliente_id} não encontrado."
+        atual = self._registros[posicao]
 
         nome = (dados.get("nome") or "").strip()
         email = (dados.get("email") or "").strip().lower()
@@ -160,16 +202,17 @@ class ClientesService:
         if erro:
             return False, erro
 
-        novo = {**atual, "nome": nome, "email": email, "status": status}
-        self.arvore.atualizar(atual["id"], novo)
+        # O ID não muda, então a Árvore B continua igual: só o registro é trocado.
+        self._registros[posicao] = {**atual, "nome": nome, "email": email, "status": status}
         self.salvar()
         return True, f"Cliente {nome} atualizado com sucesso."
 
     def associar_esim(self, cliente_id, dados):
         """Associa (ou troca) o eSIM e o pacote do cliente. Retorna (ok, mensagem)."""
-        atual = self.consultar(cliente_id)
-        if atual is None:
+        posicao = self._posicao(cliente_id)
+        if posicao is None:
             return False, f"Cliente {cliente_id} não encontrado."
+        atual = self._registros[posicao]
 
         erro, esim, pacote = self._validar_associacao(
             dados.get("esim"), dados.get("pacote"), obrigatorio=True
@@ -177,15 +220,14 @@ class ClientesService:
         if erro:
             return False, erro
 
-        novo = {**atual, "esim": esim, "pacote": pacote}
-        self.arvore.atualizar(atual["id"], novo)
+        self._registros[posicao] = {**atual, "esim": esim, "pacote": pacote}
         self.salvar()
         nome_pacote = self.pacotes.buscar(pacote)["nome"]
         return True, f"eSIM {esim} com pacote {nome_pacote} associado a {atual['nome']}."
 
     def listar_pagina(self, pagina, por_pagina):
         """Uma página da listagem, em ordem de ID (percurso em ordem da Árvore B)."""
-        todos = self.arvore.percorrer_em_ordem()
+        todos = self._clientes_em_ordem()
         total = len(todos)
         total_paginas = max(1, (total + por_pagina - 1) // por_pagina)
         pagina = min(max(1, pagina), total_paginas)

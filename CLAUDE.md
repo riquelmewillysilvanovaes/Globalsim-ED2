@@ -118,7 +118,7 @@ Exponha via `estatisticas()`: capacidade, nº de elementos, fator de carga, tota
 ## Etapa 2 — Árvore B (prazo 24/11/2026)
 
 ### `ArvoreB`
-- Implementação clássica (Cormen) com **grau mínimo `t` configurável** (padrão `t = 3`). Cada nó guarda até `2t−1` chaves; os valores (dicionário do cliente) acompanham as chaves.
+- Implementação clássica (Cormen) com **grau mínimo `t` configurável** (padrão `t = 3`). Cada nó guarda até `2t−1` chaves; o valor de cada chave é a **posição** do cliente no vetor de registros do `ClientesService` (índice × dados, como num banco). Os dados completos ficam no vetor, acessado só por posição, nunca percorrido para buscar.
 - Operações: `inserir(id, cliente)` com **split proativo** na descida, `buscar(id)`, `atualizar(id, dados)`, `percorrer_em_ordem()` (listagem ordenada), `altura()`. Remoção é opcional (não exigida); se implementar, testar os casos de merge/empréstimo.
 - IDs duplicados são rejeitados.
 

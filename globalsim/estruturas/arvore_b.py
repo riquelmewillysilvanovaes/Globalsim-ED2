@@ -7,18 +7,22 @@ Implementação clássica (Cormen, cap. 18) com grau mínimo `t`:
   - um nó interno com k chaves tem k+1 filhos;
   - todas as folhas ficam no mesmo nível.
 
-Cada chave (ID do cliente) anda junto com o seu valor (o dict do cliente):
-`no.chaves[i]` e `no.valores[i]` são o mesmo registro. `no.filhos[i]` guarda as
-chaves menores que `no.chaves[i]` e `no.filhos[i+1]` as maiores.
+Cada chave anda junto com o seu valor: `no.chaves[i]` e `no.valores[i]` formam
+um par. `no.filhos[i]` guarda as chaves menores que `no.chaves[i]` e
+`no.filhos[i+1]` as maiores.
+
+A árvore não sabe o que é o valor. No GlobalSIM ela é um ÍNDICE: a chave é o
+ID do cliente e o valor é só a POSIÇÃO do cliente no vetor de registros do
+ClientesService, onde ficam os dados completos (nome, eSIM, pacote...).
 
 Usamos `list` apenas internamente (vetor de chaves, de valores e de filhos de
 cada nó); o mecanismo de busca é a descida pela árvore, não um dict.
 
 Interface usada pelo serviço (servicos/clientes_service.py):
     inserir(chave, valor)    -> bool   True se inseriu, False se o ID já existia
-    buscar(chave)            -> dict | None
+    buscar(chave)            -> valor | None   (no GlobalSIM: a posição do registro)
     atualizar(chave, valor)  -> bool   True se atualizou, False se o ID não existe
-    percorrer_em_ordem()     -> list[dict]  clientes ordenados pelo ID
+    percorrer_em_ordem()     -> list   valores em ordem crescente de chave
     altura()                 -> int
     tamanho()                -> int
     metricas()               -> dict   (instrumentação da estrutura)
@@ -122,7 +126,7 @@ class ArvoreB:
         no, _ = self._localizar(chave)
         return no is not None
 
-    def atualizar(self, chave: int, valor: dict) -> bool:
+    def atualizar(self, chave: int, valor) -> bool:
         """Troca o valor de um ID existente (a chave não muda, a árvore não muda de forma)."""
         no, indice = self._localizar(chave)
         if no is None:
@@ -131,7 +135,7 @@ class ArvoreB:
         return True
 
     # ---------- inserção ----------
-    def inserir(self, chave: int, valor: dict) -> bool:
+    def inserir(self, chave: int, valor) -> bool:
         """Insere o par. Retorna False se o ID já existe (não sobrescreve).
 
         Usa split proativo (Cormen): durante a descida, todo filho cheio é
@@ -198,7 +202,7 @@ class ArvoreB:
             i += 1
         return i
 
-    def _inserir_em_no_nao_cheio(self, no: NoB, chave: int, valor: dict) -> None:
+    def _inserir_em_no_nao_cheio(self, no: NoB, chave: int, valor) -> None:
         """Desce até a folha certa dividindo os filhos cheios no caminho."""
         while not no.folha:
             i = self._posicao(no, chave)

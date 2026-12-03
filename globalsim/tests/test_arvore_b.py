@@ -271,6 +271,35 @@ def test_servico_carrega_clientes_na_arvore(servico):
     verificar_arvore(servico.arvore)
 
 
+def test_servico_arvore_guarda_so_a_posicao(servico):
+    # A Árvore B é o índice: o valor de cada ID é a posição no vetor de registros
+    primeiro = chaves_aleatorias(300)[0]
+    posicao = servico.arvore.buscar(primeiro)
+    assert isinstance(posicao, int)
+    assert servico._registros[posicao]["id"] == primeiro
+    # O percurso em ordem da árvore devolve só posições, uma por cliente
+    posicoes = servico.arvore.percorrer_em_ordem()
+    assert sorted(posicoes) == list(range(300))
+
+
+def test_servico_duplicata_nao_ocupa_posicao(servico):
+    servico.cadastrar(formulario())
+    servico.cadastrar(formulario())  # mesmo ID: recusado pela árvore
+    assert len(servico._registros) == servico.total() == 301
+
+
+def test_servico_alterar_nao_muda_a_arvore(servico):
+    primeiro = chaves_aleatorias(300)[0]
+    splits = servico.metricas()["splits"]
+    posicao = servico.arvore.buscar(primeiro)
+    ok, _ = servico.alterar(primeiro, {"nome": "Maria Souza", "email": "maria@email.com",
+                                       "status": "ativo"})
+    assert ok
+    assert servico.arvore.buscar(primeiro) == posicao
+    assert servico.metricas()["splits"] == splits
+    assert servico.consultar(primeiro)["nome"] == "Maria Souza"
+
+
 def test_servico_carga_e_reproduzivel(servico, pacotes):
     # mesma base -> mesma árvore em toda execução (instrumentação reproduzível)
     outro = ClientesService(servico.caminho_json, pacotes)

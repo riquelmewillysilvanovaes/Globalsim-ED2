@@ -2,6 +2,7 @@
 
 Inclui testes das Etapas 1, 2 e 3 (Rede, Grafo, Dijkstra, falhas)."""
 import json
+import re
 
 import pytest
 
@@ -291,6 +292,38 @@ def test_rede_dijkstra(cliente_http):
 def test_rede_bfs(cliente_http):
     html = pagina(cliente_http.get("/rede?algoritmo=bfs&origem=BR"))
     assert "BFS" in html.upper() or "bfs" in html
+
+
+def test_rede_destaca_arestas_da_rota_dijkstra(cliente_http):
+    html = pagina(cliente_http.get("/rede?algoritmo=dijkstra&origem=BR&destino=IT"))
+    # BR → PT → FR → IT: três arestas destacadas no SVG
+    assert html.count('class="aresta-rota"') == 3
+
+
+def test_rede_destaca_rota_alternativa_apos_falha(cliente_http):
+    cliente_http.post("/rede/conexoes/falhar", data={"origem": "PT", "destino": "FR"})
+    html = pagina(cliente_http.get("/rede?algoritmo=dijkstra&origem=BR&destino=IT"))
+    # BR → PT → ES → FR → IT: quatro arestas destacadas
+    assert html.count('class="aresta-rota"') == 4
+
+
+def test_rede_mostra_ordem_de_visita_bfs(cliente_http):
+    html = pagina(cliente_http.get("/rede?algoritmo=bfs&origem=BR"))
+    # Todos os 9 vértices são alcançáveis e recebem o número da ordem de visita
+    assert html.count('class="ordem-visita"') == 9
+    assert re.search(r'class="ordem-visita" data-vertice="BR"[^>]*>1<', html)
+
+
+def test_rede_mostra_ordem_de_visita_dfs(cliente_http):
+    html = pagina(cliente_http.get("/rede?algoritmo=dfs&origem=BR"))
+    assert html.count('class="ordem-visita"') == 9
+
+
+def test_rede_destaca_vertices_de_pontes(cliente_http):
+    html = pagina(cliente_http.get("/rede"))
+    destacados = re.findall(r'class="vertice-ponte" data-vertice="(\w+)"', html)
+    # Pontes da rede de teste: AR–BR, CA–JP, CA–US, FR–IT
+    assert sorted(destacados) == ["AR", "BR", "CA", "FR", "IT", "JP", "US"]
 
 
 def test_falha_aleatoria(cliente_http):

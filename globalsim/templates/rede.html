@@ -36,17 +36,20 @@
           {% for a, b, lat, ativa in arestas %}
             {% set pa = posicoes.get(a, [100,100]) %}
             {% set pb = posicoes.get(b, [200,200]) %}
-            {% set na_rota = false %}
+            {# No Jinja, um {% set %} dentro de um {% for %} não altera a variável
+               fora do laço. Por isso o resultado fica num namespace. #}
+            {% set ns_aresta = namespace(na_rota=false) %}
             {% if rota_codigos %}
               {% for i in range(rota_codigos|length - 1) %}
                 {% if (rota_codigos[i] == a and rota_codigos[i+1] == b) or (rota_codigos[i] == b and rota_codigos[i+1] == a) %}
-                  {% set na_rota = true %}
+                  {% set ns_aresta.na_rota = true %}
                 {% endif %}
               {% endfor %}
             {% endif %}
+            {% set na_rota = ns_aresta.na_rota %}
             <line x1="{{ pa[0] }}" y1="{{ pa[1] }}" x2="{{ pb[0] }}" y2="{{ pb[1] }}"
               {% if na_rota %}
-                stroke="#0d6efd" stroke-width="4" stroke-opacity="0.9"
+                class="aresta-rota" stroke="#0d6efd" stroke-width="4" stroke-opacity="0.9"
               {% elif not ativa %}
                 stroke="#dc3545" stroke-width="2" stroke-dasharray="6,4" stroke-opacity="0.7"
               {% else %}
@@ -67,23 +70,26 @@
             {% set p = posicoes.get(v, [100,100]) %}
             {% set na_rota_v = v in rota_codigos %}
 
-            {# Verificar se o vértice tem alguma ponte #}
-            {% set eh_ponte_v = false %}
+            {# Verificar se o vértice tem alguma ponte (namespace pelo mesmo
+               motivo das arestas: escopo do {% for %}) #}
+            {% set ns_vertice = namespace(eh_ponte=false, ordem_visita=none) %}
             {% for pa, pb in pontes_set %}
-              {% if pa == v or pb == v %}{% set eh_ponte_v = true %}{% endif %}
+              {% if pa == v or pb == v %}{% set ns_vertice.eh_ponte = true %}{% endif %}
             {% endfor %}
+            {% set eh_ponte_v = ns_vertice.eh_ponte %}
 
             {# Ordem de visita BFS/DFS #}
-            {% set ordem_visita = none %}
             {% if resultado_alg and resultado_alg.tipo in ["bfs", "dfs"] %}
               {% for item in resultado_alg.dados %}
                 {% if item.vertice == v %}
-                  {% set ordem_visita = loop.index %}
+                  {% set ns_vertice.ordem_visita = loop.index %}
                 {% endif %}
               {% endfor %}
             {% endif %}
+            {% set ordem_visita = ns_vertice.ordem_visita %}
 
             <circle cx="{{ p[0] }}" cy="{{ p[1] }}" r="22"
+              {% if eh_ponte_v and not na_rota_v %}class="vertice-ponte" data-vertice="{{ v }}"{% endif %}
               fill="{% if na_rota_v %}#cfe2ff{% else %}#f8f9fa{% endif %}"
               stroke="{% if na_rota_v %}#0d6efd{% elif eh_ponte_v %}#fd7e14{% else %}#6c757d{% endif %}"
               stroke-width="{% if na_rota_v %}3{% else %}2{% endif %}"
@@ -102,7 +108,7 @@
             {# Número de ordem de visita BFS/DFS #}
             {% if ordem_visita is not none %}
               <circle cx="{{ p[0] + 18 }}" cy="{{ p[1] - 18 }}" r="10" fill="#198754" />
-              <text x="{{ p[0] + 18 }}" y="{{ p[1] - 18 }}" text-anchor="middle"
+              <text class="ordem-visita" data-vertice="{{ v }}" x="{{ p[0] + 18 }}" y="{{ p[1] - 18 }}" text-anchor="middle"
                     dominant-baseline="middle" font-size="9" fill="white" font-weight="bold">{{ ordem_visita }}</text>
             {% endif %}
           {% endfor %}
